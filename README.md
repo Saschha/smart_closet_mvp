@@ -2,6 +2,16 @@
 
 A mobile-first web application designed to prevent impulse clothing buys by comparing store items against your existing wardrobe using AI vision.
 
+## Live Demo & Deployment
+
+- **Live Frontend (Netlify):** https://smartclosetmvp.netlify.app/
+- **Live Backend API (Render):** https://smart-closet-backend-72xx.onrender.com
+  _(Note: Render's free tier spins down after inactivity, so the first request may take ~50s to wake up.)_
+
+**Definition of "Done":** Smart Closet MVP is done when a user can save photos of clothes with automatic AI tags, compare a store item against their wardrobe across cut, material, and color with honest empty/error states, and verify all logic with ≥ 80% automated test coverage.
+
+---
+
 ## 1. What this is
 
 The smallest version that actually solves the problem is a web app where the user can save photos of their clothes (auto-tagged by an AI Vision API) and upload a photo of a new item while shopping to instantly see if they already own something similar. It is built for people with full closets who want more structure, save money, and avoid buying duplicate or nearly identical clothes.
@@ -31,10 +41,24 @@ _(Note: **Task 4** from the initial Week 2 draft—category-based candidate pre-
 
 ```mermaid
 flowchart LR
-    User["Browser / Phone Camera"] --> FE["Frontend (React 19 + Vite, :5173)"]
-    FE -- "HTTP /api & /uploads (Vite proxy)" --> BE["Backend (Express 5 + Multer, :3000)"]
-    BE -- "Read / Atomic Write" --> Store["Local Storage (uploads/ + wardrobe.json)"]
-    BE -- "Vision API (Compare & Tag)" --> AI["Google Gemini API"]
+    User["Browser / Phone Camera"]
+
+    subgraph Local["Local development (./run.sh)"]
+        FEL["Frontend (React 19 + Vite, :5173)"]
+        BEL["Backend (Express 5 + Multer, :3000)"]
+        FEL -- "/api & /uploads (Vite proxy)" --> BEL
+    end
+
+    subgraph Prod["Production (split deployment)"]
+        FEP["Frontend (Netlify, static Vite build)"]
+        BEP["Backend (Render, Express 5)"]
+        FEP -- "HTTPS to VITE_API_URL (CORS allowed via FRONTEND_URL)" --> BEP
+    end
+
+    User --> FEL
+    User --> FEP
+    BEL & BEP -- "Read / Atomic Write" --> Store["Disk storage (uploads/ + wardrobe.json)"]
+    BEL & BEP -- "Compare & Tag (gemini-3.5-flash)" --> AI["Google Gemini API"]
 ```
 
 ### Repository Layout
@@ -48,7 +72,9 @@ smart_closet_mvp/
 │   ├── app.js                 # Routes: GET /api/wardrobe, POST /api/wardrobe, POST /api/check
 │   ├── validator.js           # File extension & MIME allow-list checks
 │   ├── wardrobeStore.js       # Queued, atomic JSON persistence + image file storage
-│   ├── tagger.js              # Optional AI auto-tagging upon saving
+│   ├── tagger.js              # Optional AI auto-tagging upon saving (gemini-3.5-flash, thinkingBudget: 0, 15s timeout)
+│   ├── geminiMatcher.js       # Visual comparison via gemini-3.5-flash (thinkingBudget: 0, 45s timeout)
+│   ├── *.test.js              # 55 Vitest tests (~98.3% line coverage)
 │   ├── data/                  # Local wardrobe.json (gitignored)
 │   └── uploads/               # Saved garment photos (gitignored)
 ├── docs/                      # Architecture Decision Records (ADRs), specs & API contracts
@@ -74,6 +100,9 @@ To run this project on your machine, you need:
 - **Node.js** (v22 or higher) and **npm** (v9 or higher)
 - **Git** and a **Bash-compatible terminal** (Linux/macOS terminal, or **Git Bash / WSL** on Windows)
 - A **Google Gemini API Key** (`GEMINI_API_KEY`, from Google AI Studio) for both the visual clothing comparison (`POST /api/check`) and automatic AI tagging upon saving (`POST /api/wardrobe`). Without it, both AI features are disabled, but saving still works normally (items get `aiTags: null`).
+- **Deployment-only environment variables** (not needed for local development):
+  - `VITE_API_URL` — set on the frontend host (Netlify) at build time to the backend URL, without a trailing slash (e.g. `https://smart-closet-backend-72xx.onrender.com`). When unset, the frontend calls `/api` and `/uploads` on its own origin, which the Vite dev proxy forwards to `:3000`.
+  - `FRONTEND_URL` — set on the backend host (Render) to the frontend origin (e.g. `https://smartclosetmvp.netlify.app`) so CORS only allows that site. When unset, the backend allows any origin (`*`).
 
 ---
 
@@ -84,7 +113,7 @@ To run this project on your machine, you need:
 1. Clone the repository and enter the project root folder:
 
    ```bash
-   git clone [https://github.com/Saschha/smart_closet_mvp.git](https://github.com/Saschha/smart_closet_mvp.git)
+   git clone https://github.com/Saschha/smart_closet_mvp.git
    cd smart_closet_mvp
    ```
 
@@ -130,12 +159,14 @@ To run this project on your machine, you need:
 
 ---
 
-## 5. What it does not do yet
+## 5. What it does not do yet (v2 Backlog)
 
 - **Wardrobe deletion:** Users cannot delete or archive clothes they gave away yet (Task 7).
-- **Large closet pagination/filtering:** All valid closet photos are sent in one comparison request, which can hit API request size limits if the wardrobe grows very large.
-- **User accounts & cloud sync:** Everything is stored locally on disk (`backend/uploads/` and `backend/data/wardrobe.json`) for a single local user without login.
+- **Large closet pagination / image resizing:** All valid closet photos are sent at full size in one comparison request, which can hit API request size limits if the wardrobe grows very large. Planned: pagination and downscaling with `sharp`.
+- **User accounts & cloud storage:** Everything is stored on the server's disk (`backend/uploads/` and `backend/data/wardrobe.json`) for a single user without login.
 - **Frontend component tests:** Automated Vitest tests cover the backend API and logic, while React UI behavior is currently verified manually.
+- **Deduplicating repeated match IDs:** If Gemini returns the same wardrobe item ID more than once, it is currently listed more than once in the results (with a duplicate React key).
+- **Orphan upload cleanup:** If writing `wardrobe.json` fails after the image file was saved, the image stays in `uploads/` without a wardrobe record.
 
 ---
 
@@ -151,4 +182,9 @@ To run this project on your machine, you need:
 ## AI Usage & Verification
 
 - **Where AI was used:** Claude Code was used to scaffold the React + Express monorepo, extract validation/storage modules, and generate unit/API tests (`Vitest`) and initial drafts for `spec.md` and `docs/`.
-- **What was personally verified:** Every architecture decision (such as synchronous vs. background tagging in `ADR-001`) was chosen manually; all generated routes, boundary checks (0-byte, oversized, and invalid MIME uploads), atomic file writes, and Gemini API comparisons were personally tested via `npm test`, `npm run coverage` (≥ 80% threshold), and manual browser runs via `./run.sh`.
+- **Debugging & architectural decisions:**
+  - **One AI provider:** Both AI features (auto-tagging and visual comparison) were consolidated onto Google Gemini (`gemini-3.5-flash`), so a single `GEMINI_API_KEY` configures everything.
+  - **Gemini timeouts:** Gemini rejected requests whose deadline was below its 10s minimum, so the tagging timeout was raised to 15s (comparison: 45s). Multi-step thinking was then disabled (`thinkingBudget: 0`) for both tagging and comparison, because it pushed multi-image comparisons past the 45s timeout and caused `DEADLINE_EXCEEDED` errors on Render.
+  - **BUG-001 (concurrent saves):** Fixed by serializing writes to `wardrobe.json` through a queue and writing atomically (temp file + rename), so parallel uploads no longer lose records.
+  - **Code-review fixes:** (1) "Safe to buy" is no longer shown when the backend reports `comparedCount: 0` (no wardrobe items were compared) or returns a malformed response, so an empty or unreadable closet can no longer look like a clean result. (2) Wardrobe load errors (`loadError`) are kept separate from save errors, and a stale initial load is cancelled after a save. (3) Uploads have a 10 MB Multer limit (413) and filenames are trimmed, so extension-only names like `.jpg` are rejected.
+- **What was personally verified:** Every architecture decision (such as synchronous vs. background tagging in `ADR-001`) was chosen manually; all generated routes, boundary checks (0-byte, oversized, and invalid MIME uploads), atomic file writes, and Gemini API comparisons were personally tested via `npm test` (**55/55 passing**), `npm run coverage` (**98.3% line coverage**, ≥ 80% threshold), manual browser runs via `./run.sh`, and the live Netlify + Render deployment.
