@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
+// Empty in local dev (Vite proxies /api and /uploads); set to the Render URL in production.
+const API_BASE = import.meta.env.VITE_API_URL || ''
+
 const ACCEPT = 'image/*,.dng,.cr2,.nef,.arw,.orf,.rw2,.raw'
 
 // Used only when the server response has no JSON `error` field.
@@ -37,7 +40,7 @@ function App() {
   const pendingLoad = useRef(null)
 
   async function loadItems(signal) {
-    const res = await fetch('/api/wardrobe', { signal })
+    const res = await fetch(`${API_BASE}/api/wardrobe`, { signal })
     if (!res.ok) {
       throw new Error(`Could not load wardrobe (${res.status})`)
     }
@@ -79,7 +82,7 @@ function App() {
     setSaving(true)
     let res
     try {
-      res = await fetch('/api/wardrobe', { method: 'POST', body: new FormData(form) })
+      res = await fetch(`${API_BASE}/api/wardrobe`, { method: 'POST', body: new FormData(form) })
     } catch {
       // Network failure: no response at all. Form contents stay as they are.
       setError('Could not reach the server. Check your connection and try again.')
@@ -116,7 +119,7 @@ function App() {
     try {
       let res
       try {
-        res = await fetch('/api/check', { method: 'POST', body: new FormData(event.currentTarget) })
+        res = await fetch(`${API_BASE}/api/check`, { method: 'POST', body: new FormData(event.currentTarget) })
       } catch {
         setCheckError('Could not reach the server. Check your connection and try again.')
         return
@@ -174,7 +177,7 @@ function App() {
               const item = items.find((i) => i.id === match.id)
               return (
                 <li key={match.id}>
-                  {item && <img style={styles.thumb} src={item.filepath} alt={item.title || 'Closet item'} />}
+                  {item && <img style={styles.thumb} src={`${API_BASE}${item.filepath}`} alt={item.title || 'Closet item'} />}
                   <strong>{item?.title || 'Untitled'}</strong>{' '}
                   <span style={{ ...styles.badge, background: SIMILARITY_COLORS[match.similarity] }}>
                     {match.similarity}
@@ -205,7 +208,7 @@ function App() {
       <ul style={styles.grid}>
         {items.map((item) => (
           <li key={item.id}>
-            <img style={styles.thumb} src={item.filepath} alt={item.title || 'Wardrobe item'} />
+            <img style={styles.thumb} src={`${API_BASE}${item.filepath}`} alt={item.title || 'Wardrobe item'} />
             <strong>{item.title || 'Untitled'}</strong>
             {item.tags.length > 0 && <p style={styles.tags}>{item.tags.join(', ')}</p>}
             {item.aiTags && (
