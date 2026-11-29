@@ -67,6 +67,8 @@ export function createTagger({ client, model = 'gemini-3.5-flash', timeoutMs = 1
       config: {
         responseMimeType: 'application/json',
         responseSchema: RESPONSE_SCHEMA,
+        // Thinking made tagging hit DEADLINE_EXCEEDED before the timeout; answer directly.
+        thinkingConfig: { thinkingBudget: 0 },
         // The SDK aborts the HTTP request itself after timeoutMs.
         httpOptions: { timeout: timeoutMs },
       },
